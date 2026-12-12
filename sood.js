@@ -85,7 +85,7 @@ Sood.prototype.query = function(msg) {
         msg['_tid'] =  uuid.v4(); 
     }
     
-    var buf = new Buffer(65535);
+    var buf = Buffer.alloc(65535);
     buf.write("SOOD");
     buf[4] = 2;
     buf.write("Q", 5);
@@ -201,8 +201,16 @@ Sood.prototype._listen_iface = function(ip, netmask, ifacename) {
 	    msg = _parse(msg, rinfo);
 	    if (msg) this.emit("message", msg);
 	});
-	iface.recv_sock.bind({ port: SOOD_PORT }, () => {
-	    iface.recv_sock.addMembership(SOOD_MULTICAST_IP, ip);
+	const recv_sock = iface.recv_sock;
+	recv_sock.bind({ port: SOOD_PORT }, () => {
+	    try {
+		recv_sock.addMembership(SOOD_MULTICAST_IP, ip);
+	    } catch (e) {
+		// e.g. EADDRNOTAVAIL or ENODEV while the interface is not ready (yet).
+		// Close the socket: the close handler drops it and the next initsocket run retries.
+		log.warn("SOOD: addMembership on %s failed: %s", ip, e.message);
+		try { recv_sock.close(); } catch (e) { }
+	    }
 	});
     }
     if (!iface.send_sock) {

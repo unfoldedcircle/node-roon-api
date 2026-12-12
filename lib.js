@@ -121,7 +121,7 @@ function RoonApi(o) {
         RoonApi.prototype.start_discovery = function() {
             // check if discovery needs to be restarted after stop_discovery has been called
             if (this._sood) {
-                if (this.scanIntervalId) {
+                if (this.scanIntervalId || this._sood_starting) {
                     // ignore, function called multiple times without stop_discovery
                     return;
                 }
@@ -170,7 +170,13 @@ function RoonApi(o) {
             }
 
             log.debug("Starting sood");
+            const starting = this._sood_starting = {};
             this._sood.start(() => {
+                if (this._sood_starting !== starting) {
+                    // stop_discovery was called in the meantime
+                    return;
+                }
+                this._sood_starting = null;
                 this._sood.query({query_service_id: "00720724-5143-4a9b-abac-0e50cba674bb"});
                 this.scanIntervalId = setInterval(() => this.periodic_scan(), (10 * 1000));
                 this.scan_count = -1;
@@ -187,6 +193,7 @@ function RoonApi(o) {
                 clearInterval(this.scanIntervalId);
                 this.scanIntervalId = 0;
             }
+            this._sood_starting = null;
             if (this._sood) {
                 this._sood.stop();
             }
@@ -301,6 +308,9 @@ RoonApi.prototype.init_services = function (o) {
     }
 
     if (this.extension_opts.core_paired) {
+        // restore the paired core, otherwise the first core that registers after a restart gets paired
+        this.paired_core_id = (this.get_persisted_state() || {}).paired_core_id;
+
         let svc = this.register_service("com.roonlabs.pairing:1", {
             subscriptions: [
                 {
@@ -319,9 +329,10 @@ RoonApi.prototype.init_services = function (o) {
                     if (this.paired_core_id !== req.moo.core.core_id) {
                         if (this.paired_core) {
                             this.pairing_service_1.lost_core(this.paired_core);
-                            delete this.paired_core_id;
-                            delete this.paired_core;
                         }
+                        // also when the paired core is not connected, e.g. restored from the persisted state
+                        delete this.paired_core_id;
+                        delete this.paired_core;
                         this.pairing_service_1.found_core(req.moo.core);
                     }
                 },
@@ -344,6 +355,7 @@ RoonApi.prototype.init_services = function (o) {
                 if (core.core_id === this.paired_core_id) {
                     // make sure the periodic_scan is stopped after a re-connection to the same core
                     this.is_paired = true;
+                    this.paired_core = core;
                     if (this.extension_opts.core_paired) {
                         this.extension_opts.core_paired(core);
                     }
@@ -352,9 +364,10 @@ RoonApi.prototype.init_services = function (o) {
             lost_core: core => {
                 if (core.core_id === this.paired_core_id) {
                     this.is_paired = false;
-                }
-                if (this.extension_opts.core_unpaired) {
-                    this.extension_opts.core_unpaired(core);
+                    delete this.paired_core;
+                    if (this.extension_opts.core_unpaired) {
+                        this.extension_opts.core_unpaired(core);
+                    }
                 }
             },
         };

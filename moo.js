@@ -76,10 +76,18 @@ Moo.prototype.send_request = function() {
         log.msgTrace('-> REQUEST', this.reqid, name, origbody ? JSON.stringify(origbody) : "");
     }
     const m = Buffer.from(header + '\n');
+    let sent;
     if (body) {
-        this.transport.send(Buffer.concat([m, body], m.length + body.length));
+        sent = this.transport.send(Buffer.concat([m, body], m.length + body.length));
     } else {
-        this.transport.send(m);
+        sent = this.transport.send(m);
+    }
+    if (sent === false) {
+        // transport is closed and clean_up() already ran: report a network error, like clean_up() does
+        if (cb) {
+            cb();
+        }
+        return;
     }
 
     this.requests[this.reqid] = { cb: cb };

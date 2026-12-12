@@ -63,9 +63,10 @@ function Transport(ip, port) {
 Transport.prototype.send = function (buf) {
     if (!this.ws) {
         this.close();
-        return;
+        return false;
     }
     this.ws.send(buf, {binary: true, mask: true});
+    return true;
 };
 
 Transport.prototype.close = function () {
